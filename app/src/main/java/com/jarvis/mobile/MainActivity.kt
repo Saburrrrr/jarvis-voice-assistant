@@ -18,6 +18,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +54,9 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private var speechReady = false
+    private var miniPopupVisible by mutableStateOf(false)
+    private var miniPopupStatus by mutableStateOf("READY")
+    private var miniPopupCaption by mutableStateOf("Say “Hey JARVIS” to begin.")
     private val ai by lazy { LocalAiAssistant(applicationContext) }
     private var onChatChanged: (() -> Unit)? = null
     private val prefs by lazy { getSharedPreferences("jarvis_history", MODE_PRIVATE) }
@@ -98,6 +103,9 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     private fun startListening() {
         val r = recognizer ?: return
+        miniPopupVisible = true
+        miniPopupStatus = "LISTENING"
+        miniPopupCaption = "I’m listening…"
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
@@ -107,15 +115,31 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         r.setRecognitionListener(object : RecognitionListener {
             override fun onResults(results: Bundle?) {
                 val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                if (spoken.isNotBlank()) sendToAi(spoken)
+                runOnUiThread {
+                    if (spoken.isNotBlank()) {
+                        val command = spoken.replace(Regex("(?i)^\\s*hey[ ,]+jarvis[ ,]*"), "").trim()
+                        miniPopupCaption = spoken
+                        if (command.isNotBlank()) sendToAi(command) else {
+                            miniPopupStatus = "LISTENING"
+                            miniPopupCaption = "Yes, I’m listening. Speak your command."
+                            startListening()
+                        }
+                    } else {
+                        miniPopupStatus = "READY"
+                        miniPopupCaption = "I didn’t catch that. Tap the mic to try again."
+                    }
+                }
             }
-            override fun onError(error: Int) { runOnUiThread { onChatChanged?.invoke() } }
+            override fun onError(error: Int) { runOnUiThread { miniPopupStatus = "READY"; miniPopupCaption = "I couldn’t hear that. Tap the mic to retry."; onChatChanged?.invoke() } }
+            override fun onPartialResults(partialResults: Bundle?) {
+                val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                if (partial.isNotBlank()) runOnUiThread { miniPopupCaption = partial }
+            }
             override fun onReadyForSpeech(params: Bundle?) {}
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {}
-            override fun onPartialResults(partialResults: Bundle?) {}
             override fun onEvent(eventType: Int, params: Bundle?) {}
         })
         r.startListening(intent)
@@ -132,11 +156,16 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     private fun sendToAi(text: String) {
         if (text.isBlank()) return
+        miniPopupVisible = true
+        miniPopupStatus = "THINKING"
+        miniPopupCaption = text
         addLine(text, true)
         runOnUiThread { onChatChanged?.invoke() }
         ai.send(text) { reply ->
             runOnUiThread {
                 addAssistantLine(reply)
+                miniPopupStatus = "JARVIS REPLY"
+                miniPopupCaption = reply
                 speakJarvis(reply)
                 onChatChanged?.invoke()
             }
@@ -174,6 +203,10 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             secondary = androidx.compose.ui.graphics.Color(0xFF5265A8)
         )
         MaterialTheme(colorScheme = scheme, typography = JarvisTypography) {
+            if (miniPopupVisible) JarvisMiniPopup(status = miniPopupStatus, caption = miniPopupCaption, onDismiss = { miniPopupVisible = false }, onMic = {
+                if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startListening()
+                else requestAudio.launch(Manifest.permission.RECORD_AUDIO)
+            })
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.background,
                 bottomBar = {
@@ -207,6 +240,39 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                                 refresh++
                             }
                         )
+                    }
+                }
+            }
+        }
+    }
+
+
+    @Composable
+    private fun JarvisMiniPopup(status: String, caption: String, onDismiss: () -> Unit, onMic: () -> Unit) {
+        Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+            Column(modifier = Modifier.fillMaxSize().padding(top = 8.dp, start = 12.dp, end = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Card(modifier = Modifier.fillMaxWidth(0.96f), shape = RoundedCornerShape(28.dp),
+                    colors = CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color(0xFF080F1C)),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 18.dp)) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Surface(shape = CircleShape, color = androidx.compose.ui.graphics.Color(0xFF123A54), modifier = Modifier.size(42.dp)) {
+                                Box(contentAlignment = Alignment.Center) { Text("✦", color = androidx.compose.ui.graphics.Color(0xFF72DEFF), fontSize = 24.sp) }
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text("J.A.R.V.I.S", color = androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp)
+                                Text(status, color = androidx.compose.ui.graphics.Color(0xFF72DEFF), style = MaterialTheme.typography.labelSmall, letterSpacing = 1.4.sp)
+                            }
+                            TextButton(onClick = onDismiss) { Text("✕", color = androidx.compose.ui.graphics.Color.LightGray) }
+                        }
+                        Box(Modifier.fillMaxWidth().height(3.dp).background(androidx.compose.ui.graphics.Color(0xFF18364B), RoundedCornerShape(50))) {
+                            Box(Modifier.fillMaxWidth(if (status == "THINKING") 0.72f else 1f).fillMaxHeight().background(androidx.compose.ui.graphics.Color(0xFF57D7FF), RoundedCornerShape(50)))
+                        }
+                        Text(caption.ifBlank { "I’m listening…" }, color = androidx.compose.ui.graphics.Color(0xFFE8F6FF), style = MaterialTheme.typography.bodyLarge)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("VOICE • LIVE CAPTIONS", color = androidx.compose.ui.graphics.Color(0xFF8EA9BB), style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+                            FilledTonalButton(onClick = onMic) { Text("🎙 Speak") }
+                        }
                     }
                 }
             }
