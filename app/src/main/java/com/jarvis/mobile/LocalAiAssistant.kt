@@ -35,6 +35,12 @@ data class LocalAiState(
     val error: String? = null
 )
 
+object JarvisAiRuntime {
+    @Volatile private var shared: LocalAiAssistant? = null
+    fun get(context: Context): LocalAiAssistant = shared ?: synchronized(this) {
+        shared ?: LocalAiAssistant(context.applicationContext).also { shared = it }
+    }
+}
 class LocalAiAssistant(context: Context) {
     companion object {
         private const val MODEL_URL = "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/main/Qwen3-0.6B.litertlm"
@@ -56,6 +62,7 @@ class LocalAiAssistant(context: Context) {
     private var conversation: Conversation? = null
 
     fun prepare() {
+        if (mutableState.value.ready || mutableState.value.loading || mutableState.value.downloading) return
         scope.launch {
             if (modelFile.exists() && modelFile.length() in MIN_MODEL_BYTES..MAX_MODEL_BYTES) {
                 loadModel()
