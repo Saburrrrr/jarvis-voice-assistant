@@ -41,6 +41,7 @@ class AlwaysOnJarvisService : Service(), TextToSpeech.OnInitListener {
     private var statusView: TextView? = null
     private var expanded = false
     private var speaking = false
+    private var ttsReady = false
     private var waitingForCommand = false
     private var stopped = false
 
@@ -77,7 +78,7 @@ class AlwaysOnJarvisService : Service(), TextToSpeech.OnInitListener {
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else Notification.Builder(this)
         return builder.setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle("JARVIS is listening")
-            .setContentText("Say “Hey JARVIS” to talk. Tap Stop to disable.")
+            .setContentText("Say “Hey JARVIS” to talk. Open JARVIS to manage wake listening.")
             .setOngoing(true).build()
     }
 
@@ -165,7 +166,7 @@ class AlwaysOnJarvisService : Service(), TextToSpeech.OnInitListener {
                     val command = heard.substring(match.range.last + 1).trim(' ', ',', '.', '!')
                     waitingForCommand = command.isBlank()
                     updatePopup(if (command.isBlank()) "Yes, I’m listening. What can I do for you?" else command, if (command.isBlank()) "LISTENING" else "THINKING")
-                    if (command.isNotBlank()) answer(command)
+                    if (command.isNotBlank()) answer(command) else handler.postDelayed({ startRecognition() }, 350)
                 } else if (waitingForCommand && heard.isNotBlank()) {
                     waitingForCommand = false
                     answer(heard)
@@ -193,13 +194,20 @@ class AlwaysOnJarvisService : Service(), TextToSpeech.OnInitListener {
         ai.send(command) { reply ->
             handler.post {
                 updatePopup(reply, "JARVIS REPLY")
-                speaking = true
-                tts?.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "jarvis_voice_reply")
+                if (ttsReady) {
+                    speaking = true
+                    tts?.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "jarvis_voice_reply")
+                } else {
+                    speaking = false
+                    handler.postDelayed({ startRecognition() }, 500)
+                }
             }
         }
     }
 
     override fun onInit(status: Int) {
+        ttsReady = status == TextToSpeech.SUCCESS
+        if (!ttsReady) { speaking = false; handler.postDelayed({ startRecognition() }, 500); return }
         tts?.language = Locale("en", "IN")
         tts?.setSpeechRate(0.95f)
         tts?.setPitch(0.88f)
