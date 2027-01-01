@@ -16,12 +16,15 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import org.json.JSONArray
 import org.json.JSONObject
@@ -30,6 +33,20 @@ import java.util.Date
 import java.util.Locale
 
 data class ChatLine(val id: Long, val text: String, val fromUser: Boolean, val time: String)
+
+private val JarvisTypography = Typography().let { base ->
+    base.copy(
+        headlineLarge = base.headlineLarge.copy(fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.SansSerif),
+        headlineMedium = base.headlineMedium.copy(fontSize = 25.sp, lineHeight = 31.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.SansSerif),
+        headlineSmall = base.headlineSmall.copy(fontSize = 21.sp, lineHeight = 27.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.SansSerif),
+        titleLarge = base.titleLarge.copy(fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.SansSerif),
+        titleMedium = base.titleMedium.copy(fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.SansSerif),
+        bodyLarge = base.bodyLarge.copy(fontSize = 15.sp, lineHeight = 23.sp, fontFamily = FontFamily.SansSerif),
+        bodyMedium = base.bodyMedium.copy(fontSize = 14.sp, lineHeight = 21.sp, fontFamily = FontFamily.SansSerif),
+        bodySmall = base.bodySmall.copy(fontSize = 12.sp, lineHeight = 17.sp, fontFamily = FontFamily.SansSerif),
+        labelLarge = base.labelLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.SansSerif)
+    )
+}
 
 class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var recognizer: SpeechRecognizer? = null
@@ -59,11 +76,10 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         val engine = tts ?: return
         if (!speechReady) return
         val locale = Locale("en", "IN")
-        val voice = engine.voices?.filter { it.locale.language == "en" && it.locale.country == "IN" }
-            ?.maxByOrNull { it.quality }
+        val voice = engine.voices?.filter { it.locale.language == "en" && it.locale.country == "IN" }?.maxByOrNull { it.quality }
         if (voice != null) engine.voice = voice else engine.setLanguage(locale)
-        engine.setPitch(prefs.getFloat("voice_pitch", 0.78f))
-        engine.setSpeechRate(prefs.getFloat("voice_rate", 0.92f))
+        engine.setPitch(prefs.getFloat("voice_pitch", 0.88f))
+        engine.setSpeechRate(prefs.getFloat("voice_rate", 0.95f))
     }
 
     private fun speakJarvis(text: String) {
@@ -75,8 +91,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             it.locale.language == targetLocale.language && (it.locale.country == "IN" || it.locale.country.isBlank())
         }?.maxByOrNull { it.quality }
         if (voice != null) engine.voice = voice else engine.setLanguage(targetLocale)
-        engine.setPitch(prefs.getFloat("voice_pitch", 0.78f))
-        engine.setSpeechRate(prefs.getFloat("voice_rate", 0.92f))
+        engine.setPitch(prefs.getFloat("voice_pitch", 0.88f))
+        engine.setSpeechRate(prefs.getFloat("voice_rate", 0.95f))
         engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis_reply")
     }
 
@@ -93,7 +109,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
                 if (spoken.isNotBlank()) sendToAi(spoken)
             }
-            override fun onError(error: Int) {}
+            override fun onError(error: Int) { runOnUiThread { onChatChanged?.invoke() } }
             override fun onReadyForSpeech(params: Bundle?) {}
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(rmsdB: Float) {}
@@ -112,12 +128,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         prefs.edit().putString("items", arr.toString()).apply()
     }
 
-    private fun addAssistantLine(text: String) {
-        val arr = JSONArray(prefs.getString("items", "[]"))
-        val stamp = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-        arr.put(JSONObject().put("id", System.currentTimeMillis()).put("text", text).put("user", false).put("time", stamp))
-        prefs.edit().putString("items", arr.toString()).apply()
-    }
+    private fun addAssistantLine(text: String) = addLine(text, false)
 
     private fun sendToAi(text: String) {
         if (text.isBlank()) return
@@ -150,165 +161,381 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     @Composable
     private fun JarvisApp() {
-        var page by remember { mutableStateOf("chat") }
+        var page by remember { mutableStateOf("Home") }
         var refresh by remember { mutableIntStateOf(0) }
-        val dark = prefs.getBoolean("dark_mode", false)
-        MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
-            Surface(Modifier.fillMaxSize()) {
-                when (page) {
-                    "settings" -> SettingsScreen(onBack = { page = "chat" }, onSaved = { refresh++ })
-                    else -> ChatScreen(onSettings = { page = "settings" }, refreshKey = refresh, ai = ai)
+        var dark by remember { mutableStateOf(prefs.getBoolean("dark_mode", true)) }
+        val scheme = if (dark) darkColorScheme(
+            primary = androidx.compose.ui.graphics.Color(0xFF65D7FF),
+            secondary = androidx.compose.ui.graphics.Color(0xFF9AABFF),
+            background = androidx.compose.ui.graphics.Color(0xFF090F19),
+            surface = androidx.compose.ui.graphics.Color(0xFF111B2A)
+        ) else lightColorScheme(
+            primary = androidx.compose.ui.graphics.Color(0xFF075D91),
+            secondary = androidx.compose.ui.graphics.Color(0xFF5265A8)
+        )
+        MaterialTheme(colorScheme = scheme, typography = JarvisTypography) {
+            Scaffold(
+                containerColor = MaterialTheme.colorScheme.background,
+                bottomBar = {
+                    NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                        listOf("Home" to "⌂", "Assistant" to "✦", "History" to "◷", "Profile" to "◉", "Settings" to "⚙").forEach { (label, mark) ->
+                            NavigationBarItem(
+                                selected = page == label,
+                                onClick = { page = label; refresh++ },
+                                icon = { Text(mark, fontSize = 20.sp) },
+                                label = { Text(label, fontSize = 10.sp, maxLines = 1) }
+                            )
+                        }
+                    }
+                }
+            ) { padding ->
+                Box(Modifier.fillMaxSize().padding(padding)) {
+                    when (page) {
+                        "Home" -> HomeScreen(
+                            onAssistant = { page = "Assistant" },
+                            onHistory = { page = "History"; refresh++ },
+                            onProfile = { page = "Profile" },
+                            onSettings = { page = "Settings" },
+                            refreshKey = refresh
+                        )
+                        "Assistant" -> AssistantScreen(refreshKey = refresh)
+                        "History" -> HistoryScreen(refreshKey = refresh)
+                        "Profile" -> ProfileScreen(refreshKey = refresh)
+                        else -> SettingsScreen(
+                            onSaved = { isDark ->
+                                dark = isDark
+                                refresh++
+                            }
+                        )
+                    }
                 }
             }
         }
     }
 
     @Composable
-    private fun ChatScreen(onSettings: () -> Unit, refreshKey: Int, ai: LocalAiAssistant) {
-        var lines by remember { mutableStateOf(readLines()) }
-        var draft by remember { mutableStateOf("") }
-        var showHistory by remember { mutableStateOf(false) }
-        val aiState by ai.state.collectAsState()
-        onChatChanged = { lines = readLines() }
+    private fun PageHeader(title: String, subtitle: String) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, style = MaterialTheme.typography.headlineLarge)
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+
+    @Composable
+    private fun HomeScreen(
+        onAssistant: () -> Unit,
+        onHistory: () -> Unit,
+        onProfile: () -> Unit,
+        onSettings: () -> Unit,
+        refreshKey: Int
+    ) {
+        val state by ai.state.collectAsState()
+        val name = prefs.getString("profile_name", "")?.trim().orEmpty()
         val appName = prefs.getString("app_name", "J.A.R.V.I.S") ?: "J.A.R.V.I.S"
-        val profileName = prefs.getString("profile_name", "") ?: ""
         val logo = prefs.getString("logo_mark", "✦") ?: "✦"
-        LaunchedEffect(refreshKey) { lines = readLines() }
-        Column(Modifier.fillMaxSize().padding(16.dp)) {
+        val count = readLines().size
+        Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 22.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(52.dp)) {
-                    Box(contentAlignment = Alignment.Center) { Text(logo, style = MaterialTheme.typography.headlineMedium) }
+                    Box(contentAlignment = Alignment.Center) { Text(logo, fontSize = 27.sp, fontWeight = FontWeight.Bold) }
                 }
                 Column(Modifier.weight(1f)) {
-                    Text(appName, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    Text(if (profileName.isBlank()) "Personal voice assistant" else "Welcome, $profileName")
+                    Text(appName, style = MaterialTheme.typography.titleLarge)
+                    Text("PERSONAL AI SYSTEM", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, letterSpacing = 1.5.sp)
                 }
-                IconButton(onClick = onSettings) { Text("⚙", style = MaterialTheme.typography.headlineSmall) }
+                TextButton(onClick = onSettings) { Text("⚙") }
             }
-            Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { showHistory = !showHistory; lines = readLines() }) { Text(if (showHistory) "Chat" else "History") }
-                OutlinedButton(onClick = { prefs.edit().putString("items", "[]").apply(); lines = emptyList() }) { Text("Delete all") }
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(if (name.isBlank()) "Welcome back." else "Welcome back, $name.", style = MaterialTheme.typography.headlineMedium)
+                Text("What would you like to do today?", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Spacer(Modifier.height(10.dp))
-            if (aiState.downloading) {
-                Text("Downloading free AI model… ${aiState.progress}%")
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            } else if (aiState.loading) {
-                Text("Loading JARVIS AI model… please wait")
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            } else if (!aiState.ready) {
-                Button(onClick = { ai.downloadModel() }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Download free AI model (about 614 MB)")
-                }
-            } else {
-                Text("● On-device AI ready • Free • Offline", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
-            }
-            aiState.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-            if (aiState.busy && aiState.reply.isNotBlank()) {
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text("JARVIS is thinking…", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                        Text(aiState.reply)
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("SYSTEM STATUS", style = MaterialTheme.typography.labelLarge, letterSpacing = 1.3.sp, modifier = Modifier.weight(1f))
+                        Text(if (state.ready) "● READY" else if (state.loading) "● LOADING" else "● SETUP", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
                     }
+                    Text(
+                        when {
+                            state.ready -> "On-device AI is ready. Your chats run locally on this phone."
+                            state.loading -> "Preparing the AI model. This can take a little time."
+                            state.downloading -> "Downloading AI model: ${state.progress}%"
+                            else -> "The free on-device AI model needs to be installed."
+                        },
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    if (state.downloading) LinearProgressIndicator(progress = { state.progress / 100f }, modifier = Modifier.fillMaxWidth())
+                    if (!state.ready && !state.loading && !state.downloading) {
+                        Button(onClick = { ai.downloadModel() }, modifier = Modifier.fillMaxWidth()) { Text("Download free AI model") }
+                    }
+                    state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 }
             }
+            Text("QUICK ACCESS", style = MaterialTheme.typography.labelLarge, letterSpacing = 1.4.sp, color = MaterialTheme.colorScheme.primary)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                QuickAction("✦", "AI Assistant", "Ask anything or use voice input", onAssistant)
+                QuickAction("◷", "Conversation history", "$count saved messages · Manage them anytime", onHistory)
+                QuickAction("◉", "Your profile", "Personal details and preferences", onProfile)
+                QuickAction("⚙", "App settings", "Appearance, voice and app options", onSettings)
+            }
+        }
+    }
+
+    @Composable
+    private fun QuickAction(mark: String, title: String, subtitle: String, action: () -> Unit) {
+        Card(onClick = action, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+            Row(Modifier.padding(15.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(42.dp)) {
+                    Box(contentAlignment = Alignment.Center) { Text(mark, fontSize = 21.sp, color = MaterialTheme.colorScheme.onPrimaryContainer) }
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(title, style = MaterialTheme.typography.titleMedium)
+                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text("›", fontSize = 25.sp, color = MaterialTheme.colorScheme.primary)
+            }
+        }
+    }
+
+    @Composable
+    private fun AssistantScreen(refreshKey: Int) {
+        var lines by remember { mutableStateOf(readLines()) }
+        var draft by remember { mutableStateOf("") }
+        val aiState by ai.state.collectAsState()
+        onChatChanged = { lines = readLines() }
+        LaunchedEffect(refreshKey) { lines = readLines() }
+        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 18.dp)) {
+            PageHeader("AI Assistant", "Talk to JARVIS in Hindi or English.")
+            Spacer(Modifier.height(12.dp))
+            Card(shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(if (aiState.ready) "●" else "◌", color = if (aiState.ready) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(Modifier.weight(1f)) {
+                        Text(if (aiState.ready) "On-device AI ready" else if (aiState.loading) "Loading AI model…" else "AI model not ready", style = MaterialTheme.typography.titleSmall)
+                        Text(if (aiState.ready) "Free · Runs on this device" else "Check Home for setup and download", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (aiState.downloading) Text("${aiState.progress}%", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+            aiState.error?.let {
+                Spacer(Modifier.height(8.dp))
+                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            if (aiState.busy) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Text("JARVIS is preparing a reply…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
             Spacer(Modifier.height(10.dp))
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 items(lines, key = { it.id }) { line ->
-                    Card(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(12.dp)) {
-                            Text(if (line.fromUser) "You" else "JARVIS", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                            Text(line.text)
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(line.time, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
-                                if (showHistory) TextButton(onClick = { deleteLine(line.id); lines = readLines() }) { Text("Delete") }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (line.fromUser) Arrangement.End else Arrangement.Start) {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(0.88f),
+                            shape = RoundedCornerShape(17.dp),
+                            colors = CardDefaults.cardColors(containerColor = if (line.fromUser) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
+                        ) {
+                            Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(if (line.fromUser) "YOU" else "JARVIS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, letterSpacing = 1.sp)
+                                Text(line.text, style = MaterialTheme.typography.bodyLarge)
+                                Text(line.time, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.End))
                             }
                         }
                     }
                 }
             }
-            OutlinedTextField(draft, { draft = it }, Modifier.fillMaxWidth(), label = { Text("Message") }, maxLines = 3)
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { if (draft.isNotBlank() && aiState.ready && !aiState.busy) { sendToAi(draft.trim()); draft = ""; lines = readLines() } }, enabled = aiState.ready && !aiState.busy, modifier = Modifier.weight(1f)) { Text("Send") }
-                Button(onClick = {
-                    if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startListening()
-                    else requestAudio.launch(Manifest.permission.RECORD_AUDIO)
-                }, enabled = aiState.ready && !aiState.busy, modifier = Modifier.weight(1f)) { Text("Speak  🎙") }
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { draft = it },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text("Write a message…") },
+                maxLines = 4,
+                shape = RoundedCornerShape(18.dp)
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                Button(
+                    onClick = {
+                        val message = draft.trim()
+                        if (message.isNotBlank() && aiState.ready && !aiState.busy) {
+                            sendToAi(message)
+                            draft = ""
+                            lines = readLines()
+                        }
+                    },
+                    enabled = aiState.ready && !aiState.busy && draft.isNotBlank(),
+                    modifier = Modifier.weight(1f)
+                ) { Text("Send  ➤") }
+                OutlinedButton(
+                    onClick = {
+                        if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startListening()
+                        else requestAudio.launch(Manifest.permission.RECORD_AUDIO)
+                    },
+                    enabled = aiState.ready && !aiState.busy
+                ) { Text("🎙 Voice") }
             }
         }
     }
 
     @Composable
-    private fun SettingsScreen(onBack: () -> Unit, onSaved: () -> Unit) {
-        var name by remember { mutableStateOf(prefs.getString("profile_name", "") ?: "") }
-        var email by remember { mutableStateOf(prefs.getString("profile_email", "") ?: "") }
-        var phone by remember { mutableStateOf(prefs.getString("profile_phone", "") ?: "") }
-        var about by remember { mutableStateOf(prefs.getString("profile_about", "") ?: "") }
-        var appName by remember { mutableStateOf(prefs.getString("app_name", "J.A.R.V.I.S") ?: "J.A.R.V.I.S") }
-        var logo by remember { mutableStateOf(prefs.getString("logo_mark", "✦") ?: "✦") }
-        var dark by remember { mutableStateOf(prefs.getBoolean("dark_mode", false)) }
-        var pitch by remember { mutableFloatStateOf(prefs.getFloat("voice_pitch", 0.78f)) }
-        var rate by remember { mutableFloatStateOf(prefs.getFloat("voice_rate", 0.92f)) }
-        Column(Modifier.fillMaxSize().padding(16.dp)) {
+    private fun HistoryScreen(refreshKey: Int) {
+        var lines by remember { mutableStateOf(readLines()) }
+        var confirmClear by remember { mutableStateOf(false) }
+        LaunchedEffect(refreshKey) { lines = readLines() }
+        Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onBack) { Text("← Back") }
-                Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Column(Modifier.weight(1f)) { PageHeader("History", "Your conversations stay saved on this device.") }
+                if (lines.isNotEmpty()) TextButton(onClick = { confirmClear = true }) { Text("Clear all") }
             }
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                item {
-                    Text("YOUR PROFILE", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                    OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Your name") }, singleLine = true)
-                    OutlinedTextField(email, { email = it }, Modifier.fillMaxWidth(), label = { Text("Email") }, singleLine = true)
-                    OutlinedTextField(phone, { phone = it }, Modifier.fillMaxWidth(), label = { Text("Phone") }, singleLine = true)
-                    OutlinedTextField(about, { about = it }, Modifier.fillMaxWidth(), label = { Text("About me / notes") }, minLines = 2)
+            Spacer(Modifier.height(14.dp))
+            if (lines.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("◷", fontSize = 42.sp, color = MaterialTheme.colorScheme.primary)
+                        Text("No conversations yet", style = MaterialTheme.typography.titleLarge)
+                        Text("Your chats will appear here.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
-                item {
-                    HorizontalDivider()
-                    Text("APP PERSONALIZATION", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                    OutlinedTextField(appName, { appName = it }, Modifier.fillMaxWidth(), label = { Text("App name") }, singleLine = true)
-                    Text("Choose app logo", style = MaterialTheme.typography.bodyMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("✦", "◈", "⚡", "◎").forEach { mark ->
-                            FilterChip(selected = logo == mark, onClick = { logo = mark }, label = { Text(mark, style = MaterialTheme.typography.titleLarge) })
+            } else {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    items(lines.asReversed(), key = { it.id }) { line ->
+                        Card(shape = RoundedCornerShape(15.dp), modifier = Modifier.fillMaxWidth()) {
+                            Row(Modifier.padding(13.dp), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(34.dp)) {
+                                    Box(contentAlignment = Alignment.Center) { Text(if (line.fromUser) "Y" else "J", fontWeight = FontWeight.Bold) }
+                                }
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(if (line.fromUser) "You" else "JARVIS", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                                    Text(line.text, style = MaterialTheme.typography.bodyMedium)
+                                    Text(line.time, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                TextButton(onClick = { deleteLine(line.id); lines = readLines() }) { Text("Delete") }
+                            }
                         }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Dark theme", modifier = Modifier.weight(1f))
-                        Switch(checked = dark, onCheckedChange = { dark = it })
+                }
+            }
+        }
+        if (confirmClear) {
+            AlertDialog(
+                onDismissRequest = { confirmClear = false },
+                title = { Text("Delete all history?") },
+                text = { Text("This permanently removes all saved messages from this device.") },
+                confirmButton = { TextButton(onClick = { prefs.edit().putString("items", "[]").apply(); lines = emptyList(); confirmClear = false }) { Text("Delete all") } },
+                dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } }
+            )
+        }
+    }
+
+    @Composable
+    private fun ProfileScreen(refreshKey: Int) {
+        var name by remember(refreshKey) { mutableStateOf(prefs.getString("profile_name", "") ?: "") }
+        var email by remember(refreshKey) { mutableStateOf(prefs.getString("profile_email", "") ?: "") }
+        var phone by remember(refreshKey) { mutableStateOf(prefs.getString("profile_phone", "") ?: "") }
+        var about by remember(refreshKey) { mutableStateOf(prefs.getString("profile_about", "") ?: "") }
+        var saved by remember { mutableStateOf(false) }
+        Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            PageHeader("Your profile", "Add details to personalise your JARVIS experience.")
+            Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(72.dp)) {
+                        Box(contentAlignment = Alignment.Center) { Text(name.trim().firstOrNull()?.uppercase() ?: "◉", fontSize = 30.sp, fontWeight = FontWeight.Bold) }
                     }
-                    Text("Note: App name and logo are shown inside JARVIS. The launcher icon/name will update with the next branded APK release.", style = MaterialTheme.typography.bodySmall)
+                    Text(name.ifBlank { "Your name" }, style = MaterialTheme.typography.titleLarge)
+                    Text(email.ifBlank { "Add your email address" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            OutlinedTextField(name, { name = it; saved = false }, Modifier.fillMaxWidth(), label = { Text("Full name") }, singleLine = true)
+            OutlinedTextField(email, { email = it; saved = false }, Modifier.fillMaxWidth(), label = { Text("Email address") }, singleLine = true)
+            OutlinedTextField(phone, { phone = it; saved = false }, Modifier.fillMaxWidth(), label = { Text("Phone number") }, singleLine = true)
+            OutlinedTextField(about, { about = it; saved = false }, Modifier.fillMaxWidth(), label = { Text("About you / notes") }, minLines = 3)
+            Button(onClick = {
+                prefs.edit().putString("profile_name", name.trim()).putString("profile_email", email.trim())
+                    .putString("profile_phone", phone.trim()).putString("profile_about", about.trim()).apply()
+                saved = true
+            }, modifier = Modifier.fillMaxWidth()) { Text("Save profile") }
+            if (saved) Text("Profile saved on this device.", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+
+    @Composable
+    private fun SettingsScreen(onSaved: (Boolean) -> Unit) {
+        var appName by remember { mutableStateOf(prefs.getString("app_name", "J.A.R.V.I.S") ?: "J.A.R.V.I.S") }
+        var logo by remember { mutableStateOf(prefs.getString("logo_mark", "✦") ?: "✦") }
+        var dark by remember { mutableStateOf(prefs.getBoolean("dark_mode", true)) }
+        var pitch by remember { mutableFloatStateOf(prefs.getFloat("voice_pitch", 0.88f)) }
+        var rate by remember { mutableFloatStateOf(prefs.getFloat("voice_rate", 0.95f)) }
+        var saved by remember { mutableStateOf(false) }
+        Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 20.dp)) {
+            PageHeader("Settings", "Make JARVIS work the way you like.")
+            Spacer(Modifier.height(12.dp))
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(13.dp)) {
+                item {
+                    SettingsSection("APP IDENTITY", "Personalise the name and in-app logo.") {
+                        OutlinedTextField(appName, { appName = it; saved = false }, Modifier.fillMaxWidth(), label = { Text("App display name") }, singleLine = true)
+                        Text("Logo symbol", style = MaterialTheme.typography.labelLarge)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("✦", "◈", "⚡", "◎", "✧").forEach { mark ->
+                                FilterChip(selected = logo == mark, onClick = { logo = mark; saved = false }, label = { Text(mark, fontSize = 19.sp) })
+                            }
+                        }
+                    }
                 }
                 item {
-                    HorizontalDivider()
-                    Text("VOICE", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                    Text("Deep voice pitch")
-                    Slider(value = pitch, onValueChange = { pitch = it }, valueRange = 0.55f..1.15f)
-                    Text("Speaking speed")
-                    Slider(value = rate, onValueChange = { rate = it }, valueRange = 0.75f..1.15f)
-                    OutlinedButton(onClick = { speakJarvis("नमस्ते! Hello, I am JARVIS. How can I help you?") }) { Text("Test voice") }
+                    SettingsSection("APPEARANCE", "Choose a comfortable viewing theme.") {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Dark appearance", style = MaterialTheme.typography.titleMedium)
+                                Text("Use a darker colour palette", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Switch(checked = dark, onCheckedChange = { dark = it; saved = false })
+                        }
+                    }
+                }
+                item {
+                    SettingsSection("VOICE", "Adjust JARVIS spoken replies.") {
+                        Text("Voice pitch", style = MaterialTheme.typography.titleMedium)
+                        Slider(value = pitch, onValueChange = { pitch = it; saved = false }, valueRange = 0.65f..1.2f)
+                        Text("Speaking speed", style = MaterialTheme.typography.titleMedium)
+                        Slider(value = rate, onValueChange = { rate = it; saved = false }, valueRange = 0.7f..1.2f)
+                        OutlinedButton(onClick = { speakJarvis("नमस्ते! Hello, I am JARVIS. How can I help you?") }) { Text("▶ Test voice") }
+                    }
+                }
+                item {
+                    SettingsSection("AI & PRIVACY", "Your downloaded model and chat history stay on this phone.") {
+                        Text("AI engine: On-device Qwen model", style = MaterialTheme.typography.bodyMedium)
+                        Text("No paid API key is required for local AI. Model download requires an internet connection.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Conversation history is kept until you manually delete messages.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
                 item {
                     Button(onClick = {
-                        prefs.edit()
-                            .putString("profile_name", name.trim())
-                            .putString("profile_email", email.trim())
-                            .putString("profile_phone", phone.trim())
-                            .putString("profile_about", about.trim())
-                            .putString("app_name", appName.trim().ifBlank { "J.A.R.V.I.S" })
-                            .putString("logo_mark", logo)
-                            .putBoolean("dark_mode", dark)
-                            .putFloat("voice_pitch", pitch)
-                            .putFloat("voice_rate", rate)
-                            .apply()
+                        prefs.edit().putString("app_name", appName.trim().ifBlank { "J.A.R.V.I.S" })
+                            .putString("logo_mark", logo).putBoolean("dark_mode", dark)
+                            .putFloat("voice_pitch", pitch).putFloat("voice_rate", rate).apply()
                         applyVoiceSettings()
-                        onSaved()
-                        onBack()
+                        saved = true
+                        onSaved(dark)
                     }, modifier = Modifier.fillMaxWidth()) { Text("Save settings") }
-                    Spacer(Modifier.height(24.dp))
+                    if (saved) Text("Settings saved.", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.height(20.dp))
                 }
             }
+        }
+    }
+
+    @Composable
+    private fun SettingsSection(title: String, description: String, content: @Composable ColumnScope.() -> Unit) {
+        Card(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = {
+                Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, letterSpacing = 1.2.sp)
+                Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                content()
+            })
         }
     }
 
