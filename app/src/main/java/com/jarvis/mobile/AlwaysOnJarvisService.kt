@@ -160,7 +160,7 @@ class AlwaysOnJarvisService : Service(), TextToSpeech.OnInitListener {
             }
             override fun onResults(results: Bundle?) {
                 val heard = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                val match = Regex("(?i)hey[ ,]+jarvis").find(heard)
+                val match = Regex("(?i)(hey|हे|हाय)[ ,]+(jarvis|जार्विस)").find(heard)
                 if (match != null) {
                     val command = heard.substring(match.range.last + 1).trim(' ', ',', '.', '!')
                     waitingForCommand = command.isBlank()
