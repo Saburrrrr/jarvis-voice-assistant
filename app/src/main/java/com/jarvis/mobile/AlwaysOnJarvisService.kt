@@ -49,7 +49,7 @@ class AlwaysOnJarvisService : Service(), TextToSpeech.OnInitListener {
         createChannel()
         startForeground(NOTIFICATION_ID, notification())
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        ai = LocalAiAssistant(applicationContext)
+        ai = JarvisAiRuntime.get(applicationContext)
         ai.prepare()
         tts = TextToSpeech(this, this)
         showPopup("JARVIS is active. Say “Hey JARVIS”.", "LISTENING")
