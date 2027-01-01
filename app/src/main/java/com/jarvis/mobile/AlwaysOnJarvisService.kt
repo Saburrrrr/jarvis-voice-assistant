@@ -227,7 +227,6 @@ class AlwaysOnJarvisService : Service(), TextToSpeech.OnInitListener {
         try { popup?.let { windowManager?.removeView(it) } } catch (_: Exception) { }
         popup = null
         tts?.shutdown()
-        ai.close()
         super.onDestroy()
     }
 
