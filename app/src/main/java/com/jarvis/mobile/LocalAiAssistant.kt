@@ -18,13 +18,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 data class LocalAiState(
     val downloading: Boolean = false,
@@ -159,14 +158,16 @@ class LocalAiAssistant(context: Context) {
         scope.launch {
             if (!mutableState.value.ready || mutableState.value.busy || text.isBlank()) return@launch
             mutableState.update { it.copy(busy = true, reply = "", error = null) }
-            val answer = StringBuilder()
             try {
-                checkNotNull(conversation).sendMessageAsync(text).collect { chunk ->
-                    answer.append(chunk.toString())
-                    mutableState.update { it.copy(reply = answer.toString()) }
+                // Run the supported blocking API on the background dispatcher.
+                // This avoids a streaming Flow that can finish without delivering UI text.
+                val result = checkNotNull(conversation).sendMessage(text).toString().trim()
+                if (result.isBlank()) {
+                    mutableState.update { it.copy(error = "AI ne khaali response diya. Dobara try karein.") }
+                } else {
+                    mutableState.update { it.copy(reply = result) }
+                    onComplete(result)
                 }
-                val finalAnswer = answer.toString().trim()
-                if (finalAnswer.isNotBlank()) onComplete(finalAnswer)
             } catch (e: Exception) {
                 mutableState.update { it.copy(error = e.message ?: "AI response failed") }
             } finally {
