@@ -11,12 +11,16 @@ import android.speech.tts.TextToSpeech
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import org.json.JSONArray
@@ -40,36 +44,36 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         super.onCreate(savedInstanceState)
         tts = TextToSpeech(this, this)
         if (SpeechRecognizer.isRecognitionAvailable(this)) recognizer = SpeechRecognizer.createSpeechRecognizer(this)
-        setContent { JarvisScreen() }
+        setContent { JarvisApp() }
     }
 
     override fun onInit(status: Int) {
         speechReady = status == TextToSpeech.SUCCESS
-        if (speechReady) {
-            // Prefer an Indian English voice as the default; use a lower pitch and
-            // slightly slower rate for a deeper, calmer JARVIS-style delivery.
-            val engine = tts ?: return
-            val voices = engine.voices ?: emptySet()
-            val indianEnglish = voices
-                .filter { it.locale.language == "en" && it.locale.country == "IN" }
-                .maxByOrNull { it.quality }
-            if (indianEnglish != null) engine.voice = indianEnglish
-            engine.setPitch(0.78f)
-            engine.setSpeechRate(0.92f)
-        }
+        applyVoiceSettings()
+    }
+
+    private fun applyVoiceSettings() {
+        val engine = tts ?: return
+        if (!speechReady) return
+        val locale = Locale("en", "IN")
+        val voice = engine.voices?.filter { it.locale.language == "en" && it.locale.country == "IN" }
+            ?.maxByOrNull { it.quality }
+        if (voice != null) engine.voice = voice else engine.setLanguage(locale)
+        engine.setPitch(prefs.getFloat("voice_pitch", 0.78f))
+        engine.setSpeechRate(prefs.getFloat("voice_rate", 0.92f))
     }
 
     private fun speakJarvis(text: String) {
         val engine = tts ?: return
         if (!speechReady) return
-        val isHindiScript = text.any { it in '\\u0900'..'\\u097F' }
+        val isHindiScript = text.any { it in '\u0900'..'\u097F' }
         val targetLocale = if (isHindiScript) Locale("hi", "IN") else Locale("en", "IN")
-        val voice = engine.voices
-            ?.filter { it.locale.language == targetLocale.language && (it.locale.country == "IN" || it.locale.country.isBlank()) }
-            ?.maxByOrNull { it.quality }
+        val voice = engine.voices?.filter {
+            it.locale.language == targetLocale.language && (it.locale.country == "IN" || it.locale.country.isBlank())
+        }?.maxByOrNull { it.quality }
         if (voice != null) engine.voice = voice else engine.setLanguage(targetLocale)
-        engine.setPitch(0.78f)
-        engine.setSpeechRate(0.92f)
+        engine.setPitch(prefs.getFloat("voice_pitch", 0.78f))
+        engine.setSpeechRate(prefs.getFloat("voice_rate", 0.92f))
         engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis_reply")
     }
 
@@ -100,18 +104,14 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     private fun addLine(text: String, user: Boolean) {
         val arr = JSONArray(prefs.getString("items", "[]"))
-        val item = JSONObject().put("id", System.currentTimeMillis()).put("text", text)
-            .put("user", user).put("time", SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()))
-        arr.put(item)
-        prefs.edit().putString("items", arr.toString()).apply()
+        val stamp = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+        arr.put(JSONObject().put("id", System.currentTimeMillis()).put("text", text).put("user", user).put("time", stamp))
         if (user) {
             val reply = "आपकी बात सुन ली। AI service connect होने के बाद मैं इसका जवाब दे पाऊँगा।"
-            val next = JSONObject().put("id", System.currentTimeMillis() + 1).put("text", reply)
-                .put("user", false).put("time", SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()))
-            arr.put(next)
-            prefs.edit().putString("items", arr.toString()).apply()
+            arr.put(JSONObject().put("id", System.currentTimeMillis() + 1).put("text", reply).put("user", false).put("time", stamp))
             speakJarvis(reply)
         }
+        prefs.edit().putString("items", arr.toString()).apply()
     }
 
     private fun readLines(): List<ChatLine> {
@@ -131,42 +131,139 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     }
 
     @Composable
-    private fun JarvisScreen() {
-        var lines by remember { mutableStateOf(readLines()) }
-        var showHistory by remember { mutableStateOf(false) }
-        var draft by remember { mutableStateOf("") }
-        MaterialTheme {
+    private fun JarvisApp() {
+        var page by remember { mutableStateOf("chat") }
+        var refresh by remember { mutableIntStateOf(0) }
+        val dark = prefs.getBoolean("dark_mode", false)
+        MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
             Surface(Modifier.fillMaxSize()) {
-                Column(Modifier.fillMaxSize().padding(16.dp)) {
-                    Text("J.A.R.V.I.S", style = MaterialTheme.typography.headlineMedium)
-                    Text("Hindi + English voice assistant")
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { showHistory = !showHistory; lines = readLines() }) { Text(if (showHistory) "Chat" else "History") }
-                        OutlinedButton(onClick = { prefs.edit().putString("items", "[]").apply(); lines = emptyList() }) { Text("Delete all") }
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    LazyColumn(Modifier.weight(1f)) {
-                        items(lines, key = { it.id }) { line ->
-                            Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                                Column(Modifier.padding(12.dp)) {
-                                    Text(if (line.fromUser) "You" else "JARVIS", style = MaterialTheme.typography.labelMedium)
-                                    Text(line.text)
-                                    Text(line.time, style = MaterialTheme.typography.labelSmall)
-                                    if (showHistory) TextButton(onClick = { deleteLine(line.id); lines = readLines() }) { Text("Delete this") }
-                                }
+                when (page) {
+                    "settings" -> SettingsScreen(onBack = { page = "chat" }, onSaved = { refresh++ })
+                    else -> ChatScreen(onSettings = { page = "settings" }, refreshKey = refresh)
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun ChatScreen(onSettings: () -> Unit, refreshKey: Int) {
+        var lines by remember { mutableStateOf(readLines()) }
+        var draft by remember { mutableStateOf("") }
+        var showHistory by remember { mutableStateOf(false) }
+        val appName = prefs.getString("app_name", "J.A.R.V.I.S") ?: "J.A.R.V.I.S"
+        val profileName = prefs.getString("profile_name", "") ?: ""
+        val logo = prefs.getString("logo_mark", "✦") ?: "✦"
+        LaunchedEffect(refreshKey) { lines = readLines() }
+        Column(Modifier.fillMaxSize().padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(52.dp)) {
+                    Box(contentAlignment = Alignment.Center) { Text(logo, style = MaterialTheme.typography.headlineMedium) }
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(appName, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text(if (profileName.isBlank()) "Personal voice assistant" else "Welcome, $profileName")
+                }
+                IconButton(onClick = onSettings) { Text("⚙", style = MaterialTheme.typography.headlineSmall) }
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { showHistory = !showHistory; lines = readLines() }) { Text(if (showHistory) "Chat" else "History") }
+                OutlinedButton(onClick = { prefs.edit().putString("items", "[]").apply(); lines = emptyList() }) { Text("Delete all") }
+            }
+            Spacer(Modifier.height(10.dp))
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(lines, key = { it.id }) { line ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text(if (line.fromUser) "You" else "JARVIS", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                            Text(line.text)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(line.time, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+                                if (showHistory) TextButton(onClick = { deleteLine(line.id); lines = readLines() }) { Text("Delete") }
                             }
                         }
                     }
-                    OutlinedTextField(draft, { draft = it }, Modifier.fillMaxWidth(), label = { Text("Message") })
+                }
+            }
+            OutlinedTextField(draft, { draft = it }, Modifier.fillMaxWidth(), label = { Text("Message") }, maxLines = 3)
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { if (draft.isNotBlank()) { addLine(draft, true); draft = ""; lines = readLines() } }, modifier = Modifier.weight(1f)) { Text("Send") }
+                Button(onClick = {
+                    if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startListening()
+                    else requestAudio.launch(Manifest.permission.RECORD_AUDIO)
+                }, modifier = Modifier.weight(1f)) { Text("Speak  🎙") }
+            }
+        }
+    }
+
+    @Composable
+    private fun SettingsScreen(onBack: () -> Unit, onSaved: () -> Unit) {
+        var name by remember { mutableStateOf(prefs.getString("profile_name", "") ?: "") }
+        var email by remember { mutableStateOf(prefs.getString("profile_email", "") ?: "") }
+        var phone by remember { mutableStateOf(prefs.getString("profile_phone", "") ?: "") }
+        var about by remember { mutableStateOf(prefs.getString("profile_about", "") ?: "") }
+        var appName by remember { mutableStateOf(prefs.getString("app_name", "J.A.R.V.I.S") ?: "J.A.R.V.I.S") }
+        var logo by remember { mutableStateOf(prefs.getString("logo_mark", "✦") ?: "✦") }
+        var dark by remember { mutableStateOf(prefs.getBoolean("dark_mode", false)) }
+        var pitch by remember { mutableFloatStateOf(prefs.getFloat("voice_pitch", 0.78f)) }
+        var rate by remember { mutableFloatStateOf(prefs.getFloat("voice_rate", 0.92f)) }
+        Column(Modifier.fillMaxSize().padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onBack) { Text("← Back") }
+                Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            }
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                item {
+                    Text("YOUR PROFILE", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Your name") }, singleLine = true)
+                    OutlinedTextField(email, { email = it }, Modifier.fillMaxWidth(), label = { Text("Email") }, singleLine = true)
+                    OutlinedTextField(phone, { phone = it }, Modifier.fillMaxWidth(), label = { Text("Phone") }, singleLine = true)
+                    OutlinedTextField(about, { about = it }, Modifier.fillMaxWidth(), label = { Text("About me / notes") }, minLines = 2)
+                }
+                item {
+                    HorizontalDivider()
+                    Text("APP PERSONALIZATION", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    OutlinedTextField(appName, { appName = it }, Modifier.fillMaxWidth(), label = { Text("App name") }, singleLine = true)
+                    Text("Choose app logo", style = MaterialTheme.typography.bodyMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = {
-                            if (draft.isNotBlank()) { addLine(draft, true); draft = ""; lines = readLines() }
-                        }) { Text("Send") }
-                        Button(onClick = {
-                            if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startListening()
-                            else requestAudio.launch(Manifest.permission.RECORD_AUDIO)
-                        }) { Text("Speak") }
+                        listOf("✦", "◈", "⚡", "◎").forEach { mark ->
+                            FilterChip(selected = logo == mark, onClick = { logo = mark }, label = { Text(mark, style = MaterialTheme.typography.titleLarge) })
+                        }
                     }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Dark theme", modifier = Modifier.weight(1f))
+                        Switch(checked = dark, onCheckedChange = { dark = it })
+                    }
+                    Text("Note: App name and logo are shown inside JARVIS. The launcher icon/name will update with the next branded APK release.", style = MaterialTheme.typography.bodySmall)
+                }
+                item {
+                    HorizontalDivider()
+                    Text("VOICE", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    Text("Deep voice pitch")
+                    Slider(value = pitch, onValueChange = { pitch = it }, valueRange = 0.55f..1.15f)
+                    Text("Speaking speed")
+                    Slider(value = rate, onValueChange = { rate = it }, valueRange = 0.75f..1.15f)
+                    OutlinedButton(onClick = { speakJarvis("नमस्ते! Hello, I am JARVIS. How can I help you?") }) { Text("Test voice") }
+                }
+                item {
+                    Button(onClick = {
+                        prefs.edit()
+                            .putString("profile_name", name.trim())
+                            .putString("profile_email", email.trim())
+                            .putString("profile_phone", phone.trim())
+                            .putString("profile_about", about.trim())
+                            .putString("app_name", appName.trim().ifBlank { "J.A.R.V.I.S" })
+                            .putString("logo_mark", logo)
+                            .putBoolean("dark_mode", dark)
+                            .putFloat("voice_pitch", pitch)
+                            .putFloat("voice_rate", rate)
+                            .apply()
+                        applyVoiceSettings()
+                        onSaved()
+                        onBack()
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Save settings") }
+                    Spacer(Modifier.height(24.dp))
                 }
             }
         }
