@@ -43,7 +43,35 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         setContent { JarvisScreen() }
     }
 
-    override fun onInit(status: Int) { speechReady = status == TextToSpeech.SUCCESS }
+    override fun onInit(status: Int) {
+        speechReady = status == TextToSpeech.SUCCESS
+        if (speechReady) {
+            // Prefer an Indian English voice as the default; use a lower pitch and
+            // slightly slower rate for a deeper, calmer JARVIS-style delivery.
+            val engine = tts ?: return
+            val voices = engine.voices ?: emptySet()
+            val indianEnglish = voices
+                .filter { it.locale.language == "en" && it.locale.country == "IN" }
+                .maxByOrNull { it.quality }
+            if (indianEnglish != null) engine.voice = indianEnglish
+            engine.setPitch(0.78f)
+            engine.setSpeechRate(0.92f)
+        }
+    }
+
+    private fun speakJarvis(text: String) {
+        val engine = tts ?: return
+        if (!speechReady) return
+        val isHindiScript = text.any { it in '\\u0900'..'\\u097F' }
+        val targetLocale = if (isHindiScript) Locale("hi", "IN") else Locale("en", "IN")
+        val voice = engine.voices
+            ?.filter { it.locale.language == targetLocale.language && (it.locale.country == "IN" || it.locale.country.isBlank()) }
+            ?.maxByOrNull { it.quality }
+        if (voice != null) engine.voice = voice else engine.setLanguage(targetLocale)
+        engine.setPitch(0.78f)
+        engine.setSpeechRate(0.92f)
+        engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis_reply")
+    }
 
     private fun startListening() {
         val r = recognizer ?: return
@@ -77,12 +105,12 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         arr.put(item)
         prefs.edit().putString("items", arr.toString()).apply()
         if (user) {
-            val reply = "Aapki baat sun li. AI service connect hone ke baad main iska jawab de paunga."
+            val reply = "आपकी बात सुन ली। AI service connect होने के बाद मैं इसका जवाब दे पाऊँगा।"
             val next = JSONObject().put("id", System.currentTimeMillis() + 1).put("text", reply)
                 .put("user", false).put("time", SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()))
             arr.put(next)
             prefs.edit().putString("items", arr.toString()).apply()
-            if (speechReady) tts?.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "jarvis_reply")
+            speakJarvis(reply)
         }
     }
 
