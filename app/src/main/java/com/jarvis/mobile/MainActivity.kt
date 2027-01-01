@@ -35,6 +35,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private var speechReady = false
+    private val ai by lazy { LocalAiAssistant(applicationContext) }
+    private var onChatChanged: (() -> Unit)? = null
     private val prefs by lazy { getSharedPreferences("jarvis_history", MODE_PRIVATE) }
     private val requestAudio = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startListening()
@@ -45,6 +47,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         tts = TextToSpeech(this, this)
         if (SpeechRecognizer.isRecognitionAvailable(this)) recognizer = SpeechRecognizer.createSpeechRecognizer(this)
         setContent { JarvisApp() }
+        ai.prepare()
     }
 
     override fun onInit(status: Int) {
@@ -88,7 +91,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         r.setRecognitionListener(object : RecognitionListener {
             override fun onResults(results: Bundle?) {
                 val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                if (spoken.isNotBlank()) addLine(spoken, true)
+                if (spoken.isNotBlank()) sendToAi(spoken)
             }
             override fun onError(error: Int) {}
             override fun onReadyForSpeech(params: Bundle?) {}
@@ -106,12 +109,27 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         val arr = JSONArray(prefs.getString("items", "[]"))
         val stamp = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
         arr.put(JSONObject().put("id", System.currentTimeMillis()).put("text", text).put("user", user).put("time", stamp))
-        if (user) {
-            val reply = "आपकी बात सुन ली। AI service connect होने के बाद मैं इसका जवाब दे पाऊँगा।"
-            arr.put(JSONObject().put("id", System.currentTimeMillis() + 1).put("text", reply).put("user", false).put("time", stamp))
-            speakJarvis(reply)
-        }
         prefs.edit().putString("items", arr.toString()).apply()
+    }
+
+    private fun addAssistantLine(text: String) {
+        val arr = JSONArray(prefs.getString("items", "[]"))
+        val stamp = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+        arr.put(JSONObject().put("id", System.currentTimeMillis()).put("text", text).put("user", false).put("time", stamp))
+        prefs.edit().putString("items", arr.toString()).apply()
+    }
+
+    private fun sendToAi(text: String) {
+        if (text.isBlank()) return
+        addLine(text, true)
+        runOnUiThread { onChatChanged?.invoke() }
+        ai.send(text) { reply ->
+            runOnUiThread {
+                addAssistantLine(reply)
+                speakJarvis(reply)
+                onChatChanged?.invoke()
+            }
+        }
     }
 
     private fun readLines(): List<ChatLine> {
@@ -139,17 +157,19 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             Surface(Modifier.fillMaxSize()) {
                 when (page) {
                     "settings" -> SettingsScreen(onBack = { page = "chat" }, onSaved = { refresh++ })
-                    else -> ChatScreen(onSettings = { page = "settings" }, refreshKey = refresh)
+                    else -> ChatScreen(onSettings = { page = "settings" }, refreshKey = refresh, ai = ai)
                 }
             }
         }
     }
 
     @Composable
-    private fun ChatScreen(onSettings: () -> Unit, refreshKey: Int) {
+    private fun ChatScreen(onSettings: () -> Unit, refreshKey: Int, ai: LocalAiAssistant) {
         var lines by remember { mutableStateOf(readLines()) }
         var draft by remember { mutableStateOf("") }
         var showHistory by remember { mutableStateOf(false) }
+        val aiState by ai.state.collectAsState()
+        onChatChanged = { lines = readLines() }
         val appName = prefs.getString("app_name", "J.A.R.V.I.S") ?: "J.A.R.V.I.S"
         val profileName = prefs.getString("profile_name", "") ?: ""
         val logo = prefs.getString("logo_mark", "✦") ?: "✦"
@@ -171,6 +191,29 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 OutlinedButton(onClick = { prefs.edit().putString("items", "[]").apply(); lines = emptyList() }) { Text("Delete all") }
             }
             Spacer(Modifier.height(10.dp))
+            if (aiState.downloading) {
+                Text("Downloading free AI model… ${aiState.progress}%")
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            } else if (aiState.loading) {
+                Text("Loading JARVIS AI model… please wait")
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            } else if (!aiState.ready) {
+                Button(onClick = { ai.downloadModel() }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Download free AI model (about 614 MB)")
+                }
+            } else {
+                Text("● On-device AI ready • Free • Offline", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+            }
+            aiState.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            if (aiState.busy && aiState.reply.isNotBlank()) {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text("JARVIS is thinking…", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                        Text(aiState.reply)
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(lines, key = { it.id }) { line ->
                     Card(Modifier.fillMaxWidth()) {
@@ -188,11 +231,11 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             OutlinedTextField(draft, { draft = it }, Modifier.fillMaxWidth(), label = { Text("Message") }, maxLines = 3)
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { if (draft.isNotBlank()) { addLine(draft, true); draft = ""; lines = readLines() } }, modifier = Modifier.weight(1f)) { Text("Send") }
+                Button(onClick = { if (draft.isNotBlank() && aiState.ready && !aiState.busy) { sendToAi(draft.trim()); draft = ""; lines = readLines() } }, enabled = aiState.ready && !aiState.busy, modifier = Modifier.weight(1f)) { Text("Send") }
                 Button(onClick = {
                     if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startListening()
                     else requestAudio.launch(Manifest.permission.RECORD_AUDIO)
-                }, modifier = Modifier.weight(1f)) { Text("Speak  🎙") }
+                }, enabled = aiState.ready && !aiState.busy, modifier = Modifier.weight(1f)) { Text("Speak  🎙") }
             }
         }
     }
@@ -271,6 +314,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     override fun onDestroy() {
         recognizer?.destroy()
+        ai.close()
         tts?.shutdown()
         super.onDestroy()
     }
