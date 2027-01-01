@@ -2,6 +2,7 @@ package com.jarvis.mobile
 
 import android.Manifest
 import android.content.Intent
+import android.net.Uri
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.speech.RecognitionListener
@@ -54,6 +55,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private var speechReady = false
+    private var alwaysOnActive by mutableStateOf(false)
     private var miniPopupVisible by mutableStateOf(false)
     private var miniPopupStatus by mutableStateOf("READY")
     private var miniPopupCaption by mutableStateOf("Tap Speak, then say “Hey JARVIS”.")
@@ -61,17 +63,62 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var onChatChanged: (() -> Unit)? = null
     private val prefs by lazy { getSharedPreferences("jarvis_history", MODE_PRIVATE) }
     private val requestAudio = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startListening()
+        if (granted && prefs.getBoolean("pending_always_on", false)) {
+            if (android.provider.Settings.canDrawOverlays(this)) startAlwaysOnService()
+            else openOverlayPermission()
+        } else if (granted) startListening()
+        else prefs.edit().putBoolean("pending_always_on", false).apply()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         tts = TextToSpeech(this, this)
         if (SpeechRecognizer.isRecognitionAvailable(this)) recognizer = SpeechRecognizer.createSpeechRecognizer(this)
+        alwaysOnActive = prefs.getBoolean("always_on_enabled", false)
         setContent { JarvisApp() }
         ai.prepare()
     }
 
+    private fun enableAlwaysOn() {
+        prefs.edit().putBoolean("pending_always_on", true).apply()
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestAudio.launch(Manifest.permission.RECORD_AUDIO)
+            return
+        }
+        if (!android.provider.Settings.canDrawOverlays(this)) {
+            openOverlayPermission()
+            return
+        }
+        startAlwaysOnService()
+    }
+
+    private fun openOverlayPermission() {
+        try {
+            startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        } catch (_: Exception) {
+            prefs.edit().putBoolean("pending_always_on", false).apply()
+        }
+    }
+
+    private fun startAlwaysOnService() {
+        prefs.edit().putBoolean("pending_always_on", false).putBoolean("always_on_enabled", true).apply()
+        alwaysOnActive = true
+        val intent = Intent(this, AlwaysOnJarvisService::class.java).apply { action = AlwaysOnJarvisService.ACTION_START }
+        ContextCompat.startForegroundService(this, intent)
+    }
+
+    private fun disableAlwaysOn() {
+        stopService(Intent(this, AlwaysOnJarvisService::class.java).apply { action = AlwaysOnJarvisService.ACTION_STOP })
+        prefs.edit().putBoolean("always_on_enabled", false).putBoolean("pending_always_on", false).apply()
+        alwaysOnActive = false
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (prefs.getBoolean("pending_always_on", false) &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED &&
+            android.provider.Settings.canDrawOverlays(this)) startAlwaysOnService()
+    }
     override fun onInit(status: Int) {
         speechReady = status == TextToSpeech.SUCCESS
         applyVoiceSettings()
@@ -376,7 +423,18 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         LaunchedEffect(refreshKey) { lines = readLines() }
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 18.dp)) {
             PageHeader("AI Assistant", "Talk to JARVIS in Hindi or English.")
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
+            Card(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("Hey JARVIS hands-free", style = MaterialTheme.typography.titleMedium)
+                        Text(if (alwaysOnActive) "Wake phrase listening is enabled. A notification stays visible." else "Enable the wake phrase and top-screen mini popup.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (alwaysOnActive) OutlinedButton(onClick = { disableAlwaysOn() }) { Text("Stop") }
+                    else Button(onClick = { enableAlwaysOn() }) { Text("Enable") }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
             Card(shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(if (aiState.ready) "●" else "◌", color = if (aiState.ready) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
