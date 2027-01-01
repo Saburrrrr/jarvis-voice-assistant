@@ -56,7 +56,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var speechReady = false
     private var miniPopupVisible by mutableStateOf(false)
     private var miniPopupStatus by mutableStateOf("READY")
-    private var miniPopupCaption by mutableStateOf("Say “Hey JARVIS” to begin.")
+    private var miniPopupCaption by mutableStateOf("Tap Speak, then say “Hey JARVIS”.")
     private val ai by lazy { LocalAiAssistant(applicationContext) }
     private var onChatChanged: (() -> Unit)? = null
     private val prefs by lazy { getSharedPreferences("jarvis_history", MODE_PRIVATE) }
@@ -110,7 +110,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "hi-IN")
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
         }
         r.setRecognitionListener(object : RecognitionListener {
             override fun onResults(results: Bundle?) {
