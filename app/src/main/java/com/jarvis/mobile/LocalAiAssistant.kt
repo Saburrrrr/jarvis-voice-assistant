@@ -41,7 +41,7 @@ class LocalAiAssistant(context: Context) {
         private const val MODEL_URL = "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/main/Qwen3-0.6B.litertlm"
         private const val MODEL_NAME = "Qwen3-0.6B.litertlm"
         private const val EXPECTED_SHA256 = "c5f39b4191926786c3e6668b62af4d6eb15248dfc7a5348252a9b406f33f2108"
-        private const val MIN_MODEL_BYTES = 600L * 1024L * 1024L
+        private const val MIN_MODEL_BYTES = 550L * 1024L * 1024L
         private const val MAX_MODEL_BYTES = 700L * 1024L * 1024L
     }
 
