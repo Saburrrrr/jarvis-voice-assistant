@@ -193,10 +193,10 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             Spacer(Modifier.height(10.dp))
             if (aiState.downloading) {
                 Text("Downloading free AI model… ${aiState.progress}%")
-                LinearProgressIndicator(Modifier.fillMaxWidth())
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             } else if (aiState.loading) {
                 Text("Loading JARVIS AI model… please wait")
-                LinearProgressIndicator(Modifier.fillMaxWidth())
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             } else if (!aiState.ready) {
                 Button(onClick = { ai.downloadModel() }, modifier = Modifier.fillMaxWidth()) {
                     Text("Download free AI model (about 614 MB)")
