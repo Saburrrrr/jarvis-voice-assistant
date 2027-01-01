@@ -59,7 +59,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var miniPopupVisible by mutableStateOf(false)
     private var miniPopupStatus by mutableStateOf("READY")
     private var miniPopupCaption by mutableStateOf("Tap Speak, then say “Hey JARVIS”.")
-    private val ai by lazy { LocalAiAssistant(applicationContext) }
+    private val ai by lazy { JarvisAiRuntime.get(applicationContext) }
     private var onChatChanged: (() -> Unit)? = null
     private val prefs by lazy { getSharedPreferences("jarvis_history", MODE_PRIVATE) }
     private val requestAudio = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -665,7 +665,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     override fun onDestroy() {
         recognizer?.destroy()
-        ai.close()
+        if (!alwaysOnActive) ai.close()
         tts?.shutdown()
         super.onDestroy()
     }
