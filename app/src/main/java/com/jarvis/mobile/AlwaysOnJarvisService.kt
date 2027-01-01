@@ -1,0 +1,227 @@
+package com.jarvis.mobile
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import android.view.Gravity
+import android.view.WindowManager
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import java.util.Locale
+
+class AlwaysOnJarvisService : Service(), TextToSpeech.OnInitListener {
+    companion object {
+        const val ACTION_START = "com.jarvis.mobile.START_ALWAYS_ON"
+        const val ACTION_STOP = "com.jarvis.mobile.STOP_ALWAYS_ON"
+        private const val CHANNEL = "jarvis_always_on"
+        private const val NOTIFICATION_ID = 701
+    }
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var recognizer: SpeechRecognizer? = null
+    private var tts: TextToSpeech? = null
+    private lateinit var ai: LocalAiAssistant
+    private var windowManager: WindowManager? = null
+    private var popup: LinearLayout? = null
+    private var captionView: TextView? = null
+    private var statusView: TextView? = null
+    private var expanded = false
+    private var speaking = false
+    private var waitingForCommand = false
+    private var stopped = false
+
+    override fun onCreate() {
+        super.onCreate()
+        createChannel()
+        startForeground(NOTIFICATION_ID, notification())
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        ai = LocalAiAssistant(applicationContext)
+        ai.prepare()
+        tts = TextToSpeech(this, this)
+        showPopup("JARVIS is active. Say “Hey JARVIS”.", "LISTENING")
+        if (SpeechRecognizer.isRecognitionAvailable(this)) {
+            recognizer = SpeechRecognizer.createSpeechRecognizer(this)
+            startRecognition()
+        } else {
+            updatePopup("Speech recognition is unavailable on this phone.", "ERROR")
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) stopSelf()
+        return START_STICKY
+    }
+
+    private fun createChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val channel = NotificationChannel(CHANNEL, "JARVIS voice assistant", NotificationManager.IMPORTANCE_LOW)
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
+    }
+
+    private fun notification(): Notification {
+        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else Notification.Builder(this)
+        return builder.setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setContentTitle("JARVIS is listening")
+            .setContentText("Say “Hey JARVIS” to talk. Tap Stop to disable.")
+            .setOngoing(true).build()
+    }
+
+    private fun showPopup(caption: String, status: String) {
+        if (!android.provider.Settings.canDrawOverlays(this)) return
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(20, 14, 20, 14)
+            setBackgroundColor(Color.rgb(7, 17, 31))
+            elevation = 18f
+        }
+        val header = TextView(this).apply {
+            text = "✦  J.A.R.V.I.S     •     $status"
+            setTextColor(Color.rgb(100, 220, 255))
+            textSize = 13f
+            setPadding(0, 0, 0, 8)
+        }
+        val caption = TextView(this).apply {
+            text = caption
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            maxLines = 4
+        }
+        root.addView(header)
+        root.addView(caption)
+        root.setOnClickListener {
+            expanded = !expanded
+            caption.maxLines = if (expanded) 12 else 4
+            caption.textSize = if (expanded) 17f else 15f
+            header.text = if (expanded) "✦  J.A.R.V.I.S     •     LIVE ASSISTANT" else "✦  J.A.R.V.I.S     •     $status"
+        }
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = 10
+            x = 0
+        }
+        try {
+            popup?.let { windowManager?.removeView(it) }
+            popup = root
+            captionView = caption
+            statusView = header
+            windowManager?.addView(root, params)
+        } catch (_: Exception) { }
+    }
+
+    private fun updatePopup(caption: String, status: String) {
+        handler.post {
+            if (popup == null) showPopup(caption, status) else {
+                captionView?.text = caption
+                statusView?.text = "✦  J.A.R.V.I.S     •     $status"
+            }
+        }
+    }
+
+    private fun startRecognition() {
+        if (stopped || speaking) return
+        val r = recognizer ?: return
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "hi-IN")
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+        }
+        r.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) { updatePopup("Say “Hey JARVIS” to begin.", "LISTENING") }
+            override fun onBeginningOfSpeech() { updatePopup("I’m listening…", "LISTENING") }
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() { updatePopup("Processing your words…", "HEARING") }
+            override fun onError(error: Int) {
+                if (!stopped && !speaking) handler.postDelayed({ startRecognition() }, 900)
+            }
+            override fun onResults(results: Bundle?) {
+                val heard = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                val match = Regex("(?i)hey[ ,]+jarvis").find(heard)
+                if (match != null) {
+                    val command = heard.substring(match.range.last + 1).trim(' ', ',', '.', '!')
+                    waitingForCommand = command.isBlank()
+                    updatePopup(if (command.isBlank()) "Yes, I’m listening. What can I do for you?" else command, if (command.isBlank()) "LISTENING" else "THINKING")
+                    if (command.isNotBlank()) answer(command)
+                } else if (waitingForCommand && heard.isNotBlank()) {
+                    waitingForCommand = false
+                    answer(heard)
+                } else {
+                    updatePopup("Say “Hey JARVIS” to wake me.", "LISTENING")
+                    handler.postDelayed({ startRecognition() }, 350)
+                }
+            }
+            override fun onPartialResults(partialResults: Bundle?) {
+                val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                if (partial.isNotBlank() && (partial.contains("jarvis", true) || waitingForCommand)) updatePopup(partial, "LISTENING")
+            }
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+        })
+        try { r.startListening(intent) } catch (_: Exception) { handler.postDelayed({ startRecognition() }, 1200) }
+    }
+
+    private fun answer(command: String) {
+        if (!ai.state.value.ready) {
+            updatePopup("AI model is still loading. Please wait…", "THINKING")
+            handler.postDelayed({ if (ai.state.value.ready) answer(command) else if (!stopped) answer(command) }, 1800)
+            return
+        }
+        updatePopup(command, "THINKING")
+        ai.send(command) { reply ->
+            handler.post {
+                updatePopup(reply, "JARVIS REPLY")
+                speaking = true
+                tts?.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "jarvis_voice_reply")
+            }
+        }
+    }
+
+    override fun onInit(status: Int) {
+        tts?.language = Locale("en", "IN")
+        tts?.setSpeechRate(0.95f)
+        tts?.setPitch(0.88f)
+        tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {}
+            override fun onDone(utteranceId: String?) { handler.post { speaking = false; startRecognition() } }
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) { handler.post { speaking = false; startRecognition() } }
+        })
+    }
+
+    override fun onDestroy() {
+        stopped = true
+        handler.removeCallbacksAndMessages(null)
+        try { recognizer?.cancel(); recognizer?.destroy() } catch (_: Exception) { }
+        recognizer = null
+        try { popup?.let { windowManager?.removeView(it) } } catch (_: Exception) { }
+        popup = null
+        tts?.shutdown()
+        ai.close()
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+}
