@@ -89,7 +89,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             openOverlayPermission()
             return
         }
-        startAlwaysOnService()
+        requestBatteryExemptionIfNeeded()
+        if (prefs.getBoolean("pending_always_on", false)) startAlwaysOnService()
     }
 
     private fun openOverlayPermission() {
@@ -100,6 +101,16 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun requestBatteryExemptionIfNeeded() {
+        val power = getSystemService(POWER_SERVICE) as android.os.PowerManager
+        if (android.os.Build.VERSION.SDK_INT >= 23 && !power.isIgnoringBatteryOptimizations(packageName) &&
+            !prefs.getBoolean("battery_request_shown", false)) {
+            prefs.edit().putBoolean("battery_request_shown", true).apply()
+            try {
+                startActivity(Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+            } catch (_: Exception) { }
+        }
+    }
     private fun startAlwaysOnService() {
         prefs.edit().putBoolean("pending_always_on", false).putBoolean("always_on_enabled", true).apply()
         alwaysOnActive = true
