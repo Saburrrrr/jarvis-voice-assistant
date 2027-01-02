@@ -163,20 +163,30 @@ class LocalAiAssistant(context: Context) {
 
     fun send(text: String, onComplete: (String) -> Unit) {
         scope.launch {
-            if (!mutableState.value.ready || mutableState.value.busy || text.isBlank()) return@launch
+            if (text.isBlank()) return@launch
+            if (!mutableState.value.ready) {
+                val message = mutableState.value.error ?: "AI model abhi ready nahi hai. Home screen se model download/load karein."
+                mutableState.update { it.copy(error = message) }
+                onComplete("JARVIS: $message")
+                return@launch
+            }
             mutableState.update { it.copy(busy = true, reply = "", error = null) }
             try {
                 // Run the supported blocking API on the background dispatcher.
                 // This avoids a streaming Flow that can finish without delivering UI text.
                 val result = checkNotNull(conversation).sendMessage(text).toString().trim()
                 if (result.isBlank()) {
-                    mutableState.update { it.copy(error = "AI ne khaali response diya. Dobara try karein.") }
+                    val message = "AI ne khaali response diya. Dobara try karein."
+                    mutableState.update { it.copy(error = message) }
+                    onComplete("JARVIS: $message")
                 } else {
                     mutableState.update { it.copy(reply = result) }
                     onComplete(result)
                 }
             } catch (e: Exception) {
-                mutableState.update { it.copy(error = e.message ?: "AI response failed") }
+                val message = e.message ?: "AI response failed"
+                mutableState.update { it.copy(error = message) }
+                onComplete("JARVIS error: $message")
             } finally {
                 mutableState.update { it.copy(busy = false) }
             }
