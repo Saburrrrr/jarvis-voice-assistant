@@ -126,6 +126,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     override fun onResume() {
         super.onResume()
+        // The AI runtime is process-scoped. Re-check model readiness whenever the app returns.
+        ai.prepare()
         if (prefs.getBoolean("pending_always_on", false) &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED &&
             android.provider.Settings.canDrawOverlays(this)) startAlwaysOnService()
@@ -459,6 +461,16 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     }
                     if (aiState.downloading) Text("${aiState.progress}%", style = MaterialTheme.typography.labelLarge)
                 }
+                if (!aiState.ready && !aiState.loading && !aiState.downloading) {
+                    Spacer(Modifier.height(8.dp))
+                    Button(onClick = { ai.downloadModel() }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Install free AI model · about 600 MB")
+                    }
+                }
+                if (aiState.downloading) {
+                    Spacer(Modifier.height(8.dp))
+                    LinearProgressIndicator(progress = { aiState.progress / 100f }, modifier = Modifier.fillMaxWidth())
+                }
             }
             aiState.error?.let {
                 Spacer(Modifier.height(8.dp))
@@ -701,7 +713,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     override fun onDestroy() {
         recognizer?.destroy()
-        if (!alwaysOnActive) ai.close()
+        // Do not close the shared AI engine with an Activity: Android may recreate
+        // this Activity while the process is alive, and the singleton must remain usable.
         tts?.shutdown()
         super.onDestroy()
     }
