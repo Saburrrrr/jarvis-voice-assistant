@@ -139,7 +139,9 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         val engine = tts ?: return
         if (!speechReady) return
         val locale = Locale("en", "IN")
-        val voice = engine.voices?.filter { it.locale.language == "en" && it.locale.country == "IN" }?.maxByOrNull { it.quality }
+        val savedVoice = prefs.getString("voice_name", "") ?: ""
+        val voice = engine.voices?.firstOrNull { it.name == savedVoice }
+            ?: engine.voices?.filter { it.locale.language == "en" && it.locale.country == "IN" }?.maxByOrNull { it.quality }
         if (voice != null) engine.voice = voice else engine.setLanguage(locale)
         engine.setPitch(prefs.getFloat("voice_pitch", 0.88f))
         engine.setSpeechRate(prefs.getFloat("voice_rate", 0.95f))
@@ -150,9 +152,11 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         if (!speechReady) return
         val isHindiScript = text.any { it in '\u0900'..'\u097F' }
         val targetLocale = if (isHindiScript) Locale("hi", "IN") else Locale("en", "IN")
-        val voice = engine.voices?.filter {
-            it.locale.language == targetLocale.language && (it.locale.country == "IN" || it.locale.country.isBlank())
-        }?.maxByOrNull { it.quality }
+        val savedVoice = prefs.getString("voice_name", "") ?: ""
+        val voice = engine.voices?.firstOrNull { it.name == savedVoice && it.locale.language == targetLocale.language }
+            ?: engine.voices?.filter {
+                it.locale.language == targetLocale.language && (it.locale.country == "IN" || it.locale.country.isBlank())
+            }?.maxByOrNull { it.quality }
         if (voice != null) engine.voice = voice else engine.setLanguage(targetLocale)
         engine.setPitch(prefs.getFloat("voice_pitch", 0.88f))
         engine.setSpeechRate(prefs.getFloat("voice_rate", 0.95f))
@@ -604,6 +608,9 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         var dark by remember { mutableStateOf(prefs.getBoolean("dark_mode", true)) }
         var pitch by remember { mutableFloatStateOf(prefs.getFloat("voice_pitch", 0.88f)) }
         var rate by remember { mutableFloatStateOf(prefs.getFloat("voice_rate", 0.95f)) }
+        val voiceChoices = remember { tts?.voices?.filter { it.locale.language == "en" || it.locale.language == "hi" }?.sortedBy { it.name } ?: emptyList() }
+        var selectedVoice by remember { mutableStateOf(prefs.getString("voice_name", "") ?: "") }
+        var voiceMenuExpanded by remember { mutableStateOf(false) }
         var saved by remember { mutableStateOf(false) }
         Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 20.dp)) {
             PageHeader("Settings", "Make JARVIS work the way you like.")
@@ -633,6 +640,24 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 }
                 item {
                     SettingsSection("VOICE", "Adjust JARVIS spoken replies.") {
+                        Text("Voice type", style = MaterialTheme.typography.titleMedium)
+                        Box {
+                            OutlinedButton(onClick = { voiceMenuExpanded = true }, modifier = Modifier.fillMaxWidth()) {
+                                val chosen = voiceChoices.firstOrNull { it.name == selectedVoice }
+                                Text(chosen?.let { "${it.locale.displayName} · ${it.name}" } ?: "Default system voice")
+                            }
+                            DropdownMenu(expanded = voiceMenuExpanded, onDismissRequest = { voiceMenuExpanded = false }) {
+                                DropdownMenuItem(text = { Text("Default system voice") }, onClick = { selectedVoice = ""; voiceMenuExpanded = false; saved = false })
+                                voiceChoices.forEach { choice ->
+                                    DropdownMenuItem(text = { Text("${choice.locale.displayName} · ${choice.name}") }, onClick = {
+                                        selectedVoice = choice.name
+                                        voiceMenuExpanded = false
+                                        saved = false
+                                    })
+                                }
+                            }
+                        }
+                        if (voiceChoices.isEmpty()) Text("Available voices depend on your phone's installed text-to-speech engine.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text("Voice pitch", style = MaterialTheme.typography.titleMedium)
                         Slider(value = pitch, onValueChange = { pitch = it; saved = false }, valueRange = 0.65f..1.2f)
                         Text("Speaking speed", style = MaterialTheme.typography.titleMedium)
@@ -651,7 +676,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     Button(onClick = {
                         prefs.edit().putString("app_name", appName.trim().ifBlank { "J.A.R.V.I.S" })
                             .putString("logo_mark", logo).putBoolean("dark_mode", dark)
-                            .putFloat("voice_pitch", pitch).putFloat("voice_rate", rate).apply()
+                            .putFloat("voice_pitch", pitch).putFloat("voice_rate", rate).putString("voice_name", selectedVoice).apply()
                         applyVoiceSettings()
                         saved = true
                         onSaved(dark)
