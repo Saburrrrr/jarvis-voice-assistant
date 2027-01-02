@@ -182,6 +182,18 @@ class AlwaysOnJarvisService : Service(), TextToSpeech.OnInitListener {
         } catch (_: Exception) { 0 }
     }
 
+    private fun cameraCutoutBottomDp(): Int {
+        if (Build.VERSION.SDK_INT < 28) return 0
+        return try {
+            val cutout = if (Build.VERSION.SDK_INT >= 30) {
+                windowManager?.currentWindowMetrics?.windowInsets?.displayCutout
+            } else null
+            val bottom = cutout?.boundingRects?.maxOfOrNull { it.bottom }
+            if (bottom != null) (bottom / resources.displayMetrics.density).toInt()
+            else cameraCutoutTopDp() + 36
+        } catch (_: Exception) { cameraCutoutTopDp() + 36 }
+    }
+
     private fun collapsePopup() {
         expanded = false
         val p = popup?.layoutParams as? WindowManager.LayoutParams
