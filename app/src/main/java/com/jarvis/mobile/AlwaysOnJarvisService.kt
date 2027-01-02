@@ -155,8 +155,12 @@ class AlwaysOnJarvisService : Service(), TextToSpeech.OnInitListener {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = dp(cameraCutoutBottomDp() + 3)
+            // Anchor the compact pill on the camera cutout itself, never below it.
+            y = dp(cameraCutoutTopDp()) - dp(22)
             x = 0
+            if (Build.VERSION.SDK_INT >= 28) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            }
         }
         try {
             popup?.let { windowManager?.removeView(it) }
@@ -167,14 +171,14 @@ class AlwaysOnJarvisService : Service(), TextToSpeech.OnInitListener {
         } catch (_: Exception) { }
     }
 
-    private fun cameraCutoutBottomDp(): Int {
+    private fun cameraCutoutTopDp(): Int {
         if (Build.VERSION.SDK_INT < 28) return 0
         return try {
             val cutout = if (Build.VERSION.SDK_INT >= 30) {
                 windowManager?.currentWindowMetrics?.windowInsets?.displayCutout
             } else null
-            val bottom = cutout?.boundingRects?.maxOfOrNull { it.bottom } ?: 0
-            (bottom / resources.displayMetrics.density).toInt()
+            val top = cutout?.boundingRects?.minOfOrNull { it.top } ?: 0
+            (top / resources.displayMetrics.density).toInt()
         } catch (_: Exception) { 0 }
     }
 
