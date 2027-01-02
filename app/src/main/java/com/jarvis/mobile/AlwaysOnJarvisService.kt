@@ -84,41 +84,70 @@ class AlwaysOnJarvisService : Service(), TextToSpeech.OnInitListener {
 
     private fun showPopup(caption: String, status: String) {
         if (!android.provider.Settings.canDrawOverlays(this)) return
+        fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
         val root = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(13), dp(9), dp(15), dp(9))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.rgb(5, 10, 18))
+                cornerRadius = dp(36).toFloat()
+                setStroke(dp(1), Color.rgb(35, 92, 125))
+            }
+            elevation = dp(14).toFloat()
+        }
+        val orb = TextView(this).apply {
+            text = "✦"
+            setTextColor(Color.rgb(90, 220, 255))
+            textSize = 19f
+            gravity = Gravity.CENTER
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.rgb(15, 42, 60))
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+            }
+            val s = dp(34)
+            layoutParams = LinearLayout.LayoutParams(s, s).apply { marginEnd = dp(9) }
+        }
+        val texts = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(20, 14, 20, 14)
-            setBackgroundColor(Color.rgb(7, 17, 31))
-            elevation = 18f
+            gravity = Gravity.CENTER_VERTICAL
         }
         val header = TextView(this).apply {
-            text = "✦  J.A.R.V.I.S     •     $status"
+            text = "JARVIS  •  $status"
             setTextColor(Color.rgb(100, 220, 255))
-            textSize = 13f
-            setPadding(0, 0, 0, 8)
+            textSize = 10f
+            maxLines = 1
         }
         val caption = TextView(this).apply {
             text = caption
             setTextColor(Color.WHITE)
-            textSize = 15f
-            maxLines = 4
+            textSize = 12f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
         }
-        root.addView(header)
-        root.addView(caption)
+        texts.addView(header)
+        texts.addView(caption)
+        root.addView(orb)
+        root.addView(texts, LinearLayout.LayoutParams(dp(178), LinearLayout.LayoutParams.WRAP_CONTENT))
         root.setOnClickListener {
             expanded = !expanded
-            caption.maxLines = if (expanded) 12 else 4
-            caption.textSize = if (expanded) 17f else 15f
-            header.text = if (expanded) "✦  J.A.R.V.I.S     •     LIVE ASSISTANT" else "✦  J.A.R.V.I.S     •     $status"
+            caption.maxLines = if (expanded) 8 else 1
+            caption.textSize = if (expanded) 15f else 12f
+            header.text = if (expanded) "JARVIS  •  LIVE ASSISTANT" else "JARVIS  •  $status"
+            val p = root.layoutParams as? WindowManager.LayoutParams
+            p?.width = if (expanded) dp(320) else dp(240)
+            p?.height = WindowManager.LayoutParams.WRAP_CONTENT
+            if (p != null) try { windowManager?.updateViewLayout(root, p) } catch (_: Exception) {}
         }
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
+            dp(240),
             WindowManager.LayoutParams.WRAP_CONTENT,
             if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = 10
+            y = dp(5)
             x = 0
         }
         try {
