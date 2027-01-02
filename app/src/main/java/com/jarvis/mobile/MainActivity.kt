@@ -23,6 +23,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -375,9 +377,37 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 }
                 TextButton(onClick = onSettings) { Text("⚙") }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(if (name.isBlank()) "Welcome back." else "Welcome back, $name.", style = MaterialTheme.typography.headlineMedium)
-                Text("What would you like to do today?", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Box(
+                modifier = Modifier.fillMaxWidth().height(176.dp)
+                    .background(
+                        Brush.linearGradient(listOf(Color(0xFF123A56), Color(0xFF101D32), Color(0xFF090F1B))),
+                        RoundedCornerShape(26.dp)
+                    ).padding(18.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Surface(
+                        shape = CircleShape,
+                        color = Color(0xFF0C2438),
+                        modifier = Modifier.size(82.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text("✦", color = Color(0xFF71E0FF), fontSize = 43.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("PERSONAL INTELLIGENCE", color = Color(0xFF8CCBE8), style = MaterialTheme.typography.labelSmall, letterSpacing = 1.5.sp)
+                        Text("J.A.R.V.I.S", color = Color.White, style = MaterialTheme.typography.headlineMedium)
+                        Text(
+                            if (state.ready) "CORE ONLINE  •  READY" else if (state.loading) "CORE INITIALISING…" else "CORE STANDBY  •  SETUP REQUIRED",
+                            color = Color(0xFF73DFFF), style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                }
+                Text(
+                    if (name.isBlank()) "YOUR PERSONAL AI SYSTEM" else "WELCOME BACK, ${name.uppercase()}",
+                    color = Color(0xFF9DB8CA), style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.align(Alignment.BottomStart)
+                )
             }
             Card(
                 modifier = Modifier.fillMaxWidth(),
