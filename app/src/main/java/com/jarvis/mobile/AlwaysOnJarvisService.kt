@@ -44,6 +44,12 @@ class AlwaysOnJarvisService : Service(), TextToSpeech.OnInitListener {
     private var ttsReady = false
     private var waitingForCommand = false
     private var stopped = false
+    private var currentStatus = "LISTENING"
+    private var glowView: TextView? = null
+    private val collapseAndGlow = Runnable {
+        collapsePopup()
+        showCameraGlow()
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -133,11 +139,13 @@ class AlwaysOnJarvisService : Service(), TextToSpeech.OnInitListener {
             expanded = !expanded
             caption.maxLines = if (expanded) 8 else 1
             caption.textSize = if (expanded) 15f else 12f
-            header.text = if (expanded) "JARVIS  •  LIVE ASSISTANT" else "JARVIS  •  $status"
+            header.text = if (expanded) "JARVIS  •  LIVE MINI SCREEN" else "JARVIS  •  $currentStatus"
             val p = root.layoutParams as? WindowManager.LayoutParams
             p?.width = if (expanded) dp(320) else dp(240)
             p?.height = WindowManager.LayoutParams.WRAP_CONTENT
             if (p != null) try { windowManager?.updateViewLayout(root, p) } catch (_: Exception) {}
+            handler.removeCallbacks(collapseAndGlow)
+            if (expanded) handler.postDelayed(collapseAndGlow, 2800)
         }
         val params = WindowManager.LayoutParams(
             dp(240),
@@ -147,7 +155,7 @@ class AlwaysOnJarvisService : Service(), TextToSpeech.OnInitListener {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = dp(5)
+            y = dp(cameraCutoutBottomDp() + 3)
             x = 0
         }
         try {
@@ -159,8 +167,75 @@ class AlwaysOnJarvisService : Service(), TextToSpeech.OnInitListener {
         } catch (_: Exception) { }
     }
 
+    private fun cameraCutoutBottomDp(): Int {
+        if (Build.VERSION.SDK_INT < 28) return 0
+        return try {
+            val cutout = if (Build.VERSION.SDK_INT >= 30) {
+                windowManager?.currentWindowMetrics?.windowInsets?.displayCutout
+            } else null
+            val bottom = cutout?.boundingRects?.maxOfOrNull { it.bottom } ?: 0
+            (bottom / resources.displayMetrics.density).toInt()
+        } catch (_: Exception) { 0 }
+    }
+
+    private fun collapsePopup() {
+        expanded = false
+        val p = popup?.layoutParams as? WindowManager.LayoutParams
+        p?.width = (240 * resources.displayMetrics.density).toInt()
+        if (p != null) try { windowManager?.updateViewLayout(popup, p) } catch (_: Exception) {}
+        captionView?.maxLines = 1
+        captionView?.textSize = 12f
+        statusView?.text = "JARVIS  •  $currentStatus"
+    }
+
+    private fun showCameraGlow() {
+        if (Build.VERSION.SDK_INT < 28 || stopped) return
+        val wm = windowManager ?: return
+        try {
+            val cutout = if (Build.VERSION.SDK_INT >= 30) wm.currentWindowMetrics.windowInsets.displayCutout else null
+            val rect = cutout?.boundingRects?.firstOrNull()
+            val metrics = resources.displayMetrics
+            val cx = rect?.centerX() ?: (metrics.widthPixels / 2)
+            val cy = rect?.centerY() ?: (cameraCutoutBottomDp() * metrics.density / 2f).toInt()
+            val size = maxOf(rect?.width() ?: 0, rect?.height() ?: 0, (26 * metrics.density).toInt()) + (18 * metrics.density).toInt()
+            val ring = TextView(this).apply {
+                text = ""
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(Color.TRANSPARENT)
+                    setStroke((2 * metrics.density).toInt().coerceAtLeast(2), Color.rgb(70, 220, 255))
+                }
+                alpha = 0.15f
+                scaleX = 0.82f
+                scaleY = 0.82f
+                elevation = (12 * metrics.density)
+            }
+            val params = WindowManager.LayoutParams(
+                size, size,
+                if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.LEFT
+                x = cx - size / 2
+                y = cy - size / 2
+                if (Build.VERSION.SDK_INT >= 28) layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            }
+            glowView?.let { try { wm.removeView(it) } catch (_: Exception) {} }
+            glowView = ring
+            wm.addView(ring, params)
+            ring.animate().alpha(0.95f).scaleX(1.12f).scaleY(1.12f).setDuration(420).withEndAction {
+                ring.animate().alpha(0.12f).scaleX(1.38f).scaleY(1.38f).setDuration(900).withEndAction {
+                    try { wm.removeView(ring) } catch (_: Exception) {}
+                    if (glowView === ring) glowView = null
+                }.start()
+            }.start()
+        } catch (_: Exception) { }
+    }
+
     private fun updatePopup(caption: String, status: String) {
         handler.post {
+            currentStatus = status
             if (popup == null) showPopup(caption, status) else {
                 captionView?.text = caption
                 statusView?.text = "✦  J.A.R.V.I.S     •     $status"
@@ -254,7 +329,9 @@ class AlwaysOnJarvisService : Service(), TextToSpeech.OnInitListener {
         try { recognizer?.cancel(); recognizer?.destroy() } catch (_: Exception) { }
         recognizer = null
         try { popup?.let { windowManager?.removeView(it) } } catch (_: Exception) { }
+        try { glowView?.let { windowManager?.removeView(it) } } catch (_: Exception) { }
         popup = null
+        glowView = null
         tts?.shutdown()
         super.onDestroy()
     }
